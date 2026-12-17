@@ -1,0 +1,1238 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="color-scheme" content="light" />
+    <meta name="description" content="合成小香猪：拖动瞄准，松手放下小猪，两个一样的碰到一起就能合成更大的猪，一路合成巨无霸小香猪！" />
+    <link rel="icon" href="data:," />
+    <title>合成小香猪</title>
+    <style>
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        font-family: ui-rounded, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+        background:
+          radial-gradient(circle at 12% 18%, rgba(255,255,255,.55) 0 34px, transparent 35px),
+          radial-gradient(circle at 88% 30%, rgba(255,255,255,.45) 0 22px, transparent 23px),
+          radial-gradient(circle at 78% 84%, rgba(255,255,255,.4) 0 40px, transparent 41px),
+          linear-gradient(160deg, #ffd9e6 0%, #ffc7da 55%, #ffb3cb 100%);
+        color: #7a2e45;
+        overflow: hidden;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .app {
+        height: 100%;
+        max-width: 520px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        padding: 10px 12px 8px;
+        gap: 8px;
+      }
+      /* ---------- HUD ---------- */
+      .hud {
+        display: flex;
+        align-items: stretch;
+        gap: 8px;
+      }
+      .hud-card {
+        background: rgba(255,255,255,.82);
+        border: 2px solid rgba(255,255,255,.95);
+        border-radius: 18px;
+        box-shadow: 0 4px 14px rgba(190, 80, 115, .18);
+        padding: 6px 14px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+      }
+      .score-card { flex: 1; min-width: 0; }
+      .score-label { font-size: 11px; font-weight: 700; letter-spacing: .12em; color: #c25b7d; }
+      .score-row { display: flex; align-items: baseline; gap: 10px; }
+      .score { font-size: 28px; font-weight: 900; line-height: 1.05; color: #8f2f50; font-variant-numeric: tabular-nums; }
+      .best { font-size: 12px; font-weight: 700; color: #c98aa0; white-space: nowrap; }
+      .best b { color: #a34a68; font-variant-numeric: tabular-nums; }
+      .next-card { align-items: center; padding: 4px 12px 2px; }
+      .next-card .score-label { text-align: center; }
+      #nextCanvas { width: 44px; height: 40px; display: block; }
+      .hud-btns { display: flex; flex-direction: column; gap: 8px; }
+      .hud-btn {
+        flex: 1;
+        min-height: 36px;
+        min-width: 64px;
+        border: 2px solid rgba(255,255,255,.95);
+        background: rgba(255,255,255,.82);
+        color: #8f2f50;
+        border-radius: 16px;
+        font: inherit;
+        font-size: 14px;
+        font-weight: 800;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        box-shadow: 0 4px 14px rgba(190, 80, 115, .18);
+        padding: 0 12px;
+      }
+      .hud-btn:active { transform: scale(.95); }
+      .hud-btn svg { width: 17px; height: 17px; flex: none; }
+      /* ---------- Board ---------- */
+      .board-wrap {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        border-radius: 26px;
+        overflow: hidden;
+        border: 3px solid rgba(255,255,255,.9);
+        box-shadow: 0 14px 34px rgba(170, 60, 100, .28), inset 0 0 0 2px rgba(214, 130, 90, .25);
+        background: #ffedb3;
+      }
+      #game {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        touch-action: none;
+        cursor: pointer;
+      }
+      .hint {
+        position: absolute;
+        left: 50%;
+        top: 21%;
+        transform: translateX(-50%);
+        background: rgba(255,255,255,.88);
+        color: #a34a68;
+        font-size: 14px;
+        font-weight: 800;
+        padding: 8px 16px;
+        border-radius: 999px;
+        box-shadow: 0 4px 14px rgba(190,80,115,.22);
+        pointer-events: none;
+        white-space: nowrap;
+        transition: opacity .45s ease;
+      }
+      .hint.hide { opacity: 0; }
+      .toast {
+        position: absolute;
+        left: 50%;
+        top: 15%;
+        transform: translate(-50%, -8px) scale(.92);
+        background: linear-gradient(180deg, #ff8fab, #f96d92);
+        color: #fff;
+        font-size: 19px;
+        font-weight: 900;
+        letter-spacing: .02em;
+        padding: 10px 22px;
+        border-radius: 999px;
+        border: 2px solid rgba(255,255,255,.85);
+        box-shadow: 0 8px 22px rgba(220, 80, 120, .4);
+        pointer-events: none;
+        white-space: nowrap;
+        opacity: 0;
+        transition: opacity .25s ease, transform .25s cubic-bezier(.2,1.6,.4,1);
+        z-index: 5;
+      }
+      .toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+      .danger-tag {
+        position: absolute;
+        right: 10px;
+        top: 17.5%;
+        background: #e8452c;
+        color: #fff;
+        font-size: 12px;
+        font-weight: 900;
+        padding: 4px 10px;
+        border-radius: 999px;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity .2s ease;
+        z-index: 4;
+      }
+      .danger-tag.show { opacity: 1; animation: wiggle .3s ease-in-out infinite alternate; }
+      @keyframes wiggle { from { transform: rotate(-2.5deg); } to { transform: rotate(2.5deg); } }
+      /* ---------- Game over ---------- */
+      .overlay {
+        position: absolute;
+        inset: 0;
+        background: rgba(122, 46, 69, .38);
+        backdrop-filter: blur(3px);
+        -webkit-backdrop-filter: blur(3px);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        z-index: 10;
+        padding: 20px;
+      }
+      .overlay.show { display: flex; }
+      .overlay-card {
+        background: #fff7fa;
+        border-radius: 28px;
+        border: 3px solid #ffd3e0;
+        box-shadow: 0 18px 44px rgba(120, 40, 70, .35);
+        padding: 26px 30px 24px;
+        text-align: center;
+        max-width: 320px;
+        width: 100%;
+      }
+      .overlay.show .overlay-card { animation: card-in .35s cubic-bezier(.2,1.5,.4,1); }
+      @keyframes card-in {
+        from { transform: scale(.9) translateY(10px); opacity: 0; }
+        to { transform: scale(1) translateY(0); opacity: 1; }
+      }
+      #overCanvas { width: 92px; height: 92px; display: block; margin: 0 auto 2px; }
+      .overlay-card h2 { margin: 4px 0 2px; font-size: 24px; font-weight: 900; color: #8f2f50; }
+      .overlay-card .over-sub { margin: 0 0 14px; font-size: 14px; font-weight: 700; color: #c25b7d; }
+      .over-stats { display: flex; gap: 10px; margin-bottom: 18px; }
+      .over-stat {
+        flex: 1;
+        background: #ffeef4;
+        border-radius: 16px;
+        padding: 10px 4px 8px;
+      }
+      .over-stat .v { font-size: 22px; font-weight: 900; color: #8f2f50; line-height: 1.1; font-variant-numeric: tabular-nums; }
+      .over-stat .k { font-size: 11px; font-weight: 700; letter-spacing: .1em; color: #c98aa0; margin-top: 2px; }
+      .again-btn {
+        width: 100%;
+        min-height: 52px;
+        border: none;
+        border-radius: 999px;
+        background: linear-gradient(180deg, #ff8fab, #f96d92);
+        color: #fff;
+        font: inherit;
+        font-size: 18px;
+        font-weight: 900;
+        letter-spacing: .06em;
+        cursor: pointer;
+        box-shadow: 0 8px 20px rgba(240, 100, 140, .45), inset 0 -3px 0 rgba(190, 60, 100, .35);
+      }
+      .again-btn:active { transform: scale(.97); }
+      /* ---------- Evolution strip ---------- */
+      .evo {
+        background: rgba(255,255,255,.72);
+        border: 2px solid rgba(255,255,255,.9);
+        border-radius: 18px;
+        box-shadow: 0 4px 14px rgba(190, 80, 115, .15);
+        padding: 6px 8px 4px;
+      }
+      .evo-grid {
+        display: grid;
+        grid-template-columns: repeat(11, 1fr);
+        align-items: end;
+      }
+      .evo-item { text-align: center; opacity: .38; filter: grayscale(.55); transition: opacity .3s ease, filter .3s ease; min-width: 0; }
+      .evo-item.reached { opacity: 1; filter: none; }
+      .evo-item canvas { width: 100%; max-width: 38px; aspect-ratio: 1; display: block; margin: 0 auto; }
+      .evo-item .evo-name {
+        font-size: 9px;
+        font-weight: 800;
+        color: #a34a68;
+        white-space: nowrap;
+        overflow: hidden;
+        line-height: 1.5;
+      }
+      @media (min-width: 900px) {
+        .app { max-width: 540px; padding-top: 16px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .danger-tag.show { animation: none; }
+        .overlay, .overlay-card, .toast, .hint { transition: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="app">
+      <section class="hud" aria-label="游戏状态">
+        <div class="hud-card score-card">
+          <div class="score-label">分数</div>
+          <div class="score-row">
+            <div class="score" id="score">0</div>
+            <div class="best">最高 <b id="best">0</b></div>
+          </div>
+        </div>
+        <div class="hud-card next-card">
+          <div class="score-label">下一个</div>
+          <canvas id="nextCanvas" width="132" height="120" aria-label="下一个小猪"></canvas>
+        </div>
+        <div class="hud-btns">
+          <button class="hud-btn" id="restartBtn" type="button" aria-label="重新开始">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+            重开
+          </button>
+          <button class="hud-btn" id="soundBtn" type="button" aria-label="切换声音" aria-pressed="true">
+            <svg id="soundOnIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>
+            <svg id="soundOffIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="m16 9 6 6M22 9l-6 6"/></svg>
+            声音
+          </button>
+        </div>
+      </section>
+
+      <section class="board-wrap" id="boardWrap">
+        <canvas id="game" aria-label="合成小香猪游戏区：按住左右拖动瞄准，松手放下小猪"></canvas>
+        <div class="hint" id="hint">按住左右拖动，松手放下小猪</div>
+        <div class="toast" id="toast" role="status"></div>
+        <div class="danger-tag" id="dangerTag">要溢出来啦！</div>
+        <div class="overlay" id="overlay">
+          <div class="overlay-card">
+            <canvas id="overCanvas" width="276" height="276" aria-hidden="true"></canvas>
+            <h2>猪猪挤满啦！</h2>
+            <p class="over-sub" id="overSub">这一局合成了小香猪</p>
+            <div class="over-stats">
+              <div class="over-stat"><div class="v" id="overScore">0</div><div class="k">本局分数</div></div>
+              <div class="over-stat"><div class="v" id="overBest">0</div><div class="k">最高分数</div></div>
+            </div>
+            <button class="again-btn" id="againBtn" type="button">再来一局</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="evo" aria-label="合成路线：从小到大">
+        <div class="evo-grid" id="evoGrid"></div>
+      </section>
+    </main>
+
+    <script>
+      'use strict';
+      /* ================= 合成小香猪 ================= */
+      var W = 420, H = 640;                 // logical board size
+      var WALL_L = 10, WALL_R = W - 10;     // inner walls
+      var FLOOR = 598;                      // floor top
+      var DANGER_Y = 128;                   // overflow line
+      var DROP_Y = 66;                      // where the held pig hovers
+
+      var TIERS = [
+        { name: '猪猪豆',       short: '猪猪豆', r: 16,  body: '#ffe3ec', deep: '#f7a8c0', snout: '#ffc2d4' },
+        { name: '小奶猪',       short: '小奶猪', r: 22,  body: '#ffd9e4', deep: '#f493b2', snout: '#ffb3c9' },
+        { name: '小香猪',       short: '小香猪', r: 29,  body: '#ffc7d8', deep: '#ef7fa4', snout: '#ffa4bf' },
+        { name: '粉团团',       short: '粉团团', r: 37,  body: '#ffb3cb', deep: '#ea6a94', snout: '#ff94b4' },
+        { name: '草莓猪',       short: '草莓猪', r: 46,  body: '#ff9fb6', deep: '#e4537d', snout: '#ff85a3' },
+        { name: '蜜桃猪',       short: '蜜桃猪', r: 56,  body: '#ffc4a3', deep: '#ef9264', snout: '#ffab85' },
+        { name: '云朵猪',       short: '云朵猪', r: 67,  body: '#e3d7ff', deep: '#a98fe0', snout: '#cdb9f5' },
+        { name: '彩虹猪',       short: '彩虹猪', r: 79,  body: '#bfe8ff', deep: '#6db6dd', snout: '#9ad4f2' },
+        { name: '猪猪公主',     short: '公主猪', r: 92,  body: '#ffd1f2', deep: '#e07fc4', snout: '#ffb0e4' },
+        { name: '猪猪女王',     short: '女王猪', r: 106, body: '#ffe29a', deep: '#e0a83e', snout: '#ffd06e' },
+        { name: '巨无霸小香猪', short: '巨无霸', r: 122, body: '#ffb3cb', deep: '#e4537d', snout: '#ff94b4' }
+      ];
+      var MAX_TIER = TIERS.length - 1;
+      var DROP_WEIGHTS = [0.30, 0.28, 0.21, 0.14, 0.07]; // tiers 0..4 can drop
+
+      /* ---------- DOM ---------- */
+      var canvas = document.getElementById('game');
+      var ctx = canvas.getContext('2d');
+      var wrap = document.getElementById('boardWrap');
+      var scoreEl = document.getElementById('score');
+      var bestEl = document.getElementById('best');
+      var hintEl = document.getElementById('hint');
+      var toastEl = document.getElementById('toast');
+      var dangerTag = document.getElementById('dangerTag');
+      var overlay = document.getElementById('overlay');
+
+      /* ---------- State ---------- */
+      var bodies = [];
+      var particles = [];
+      var floaters = [];
+      var score = 0, best = 0, shownScore = 0;
+      var currentTier = 2, nextTier = 2;
+      var aimX = W / 2;
+      var canDrop = true, aiming = false, droppedOnce = false;
+      var gameOver = false;
+      var dangerTime = 0;
+      var maxTierReached = 2;
+      var combo = 0, lastMergeAt = -10;
+      var seedQueue = [];
+      var soundOn = true;
+      var elapsed = 0;
+      var toastTimer = 0;
+
+      /* ---------- View transform ---------- */
+      var view = { scale: 1, ox: 0, oy: 0, cw: 0, ch: 0, dpr: 1 };
+      function resize() {
+        var rect = wrap.getBoundingClientRect();
+        var dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        view.cw = rect.width; view.ch = rect.height; view.dpr = dpr;
+        canvas.width = Math.round(rect.width * dpr);
+        canvas.height = Math.round(rect.height * dpr);
+        view.scale = Math.min(rect.width / W, rect.height / H);
+        view.ox = (rect.width - W * view.scale) / 2;
+        view.oy = (rect.height - H * view.scale) / 2;
+      }
+      window.addEventListener('resize', resize);
+      if (window.ResizeObserver) new ResizeObserver(resize).observe(wrap);
+
+      /* ================= Pig drawing ================= */
+      function roundRectPath(c, x, y, w, h, r) {
+        c.beginPath();
+        c.moveTo(x + r, y);
+        c.arcTo(x + w, y, x + w, y + h, r);
+        c.arcTo(x + w, y + h, x, y + h, r);
+        c.arcTo(x, y + h, x, y, r);
+        c.arcTo(x, y, x + w, y, r);
+        c.closePath();
+      }
+
+      // Draw one pig centred at (x, y) with radius r. `seed` staggers blinking.
+      function drawPig(c, x, y, r, tier, angle, seed, time) {
+        var t = TIERS[tier];
+        c.save();
+        c.translate(x, y);
+        c.rotate(angle || 0);
+
+        // feet
+        c.fillStyle = t.deep;
+        [-0.52, 0.52].forEach(function (fx) {
+          c.beginPath();
+          c.ellipse(fx * r, r * 0.88, r * 0.24, r * 0.15, 0, 0, Math.PI * 2);
+          c.fill();
+        });
+
+        // ears
+        [-1, 1].forEach(function (s) {
+          c.save();
+          c.translate(s * r * 0.62, -r * 0.72);
+          c.rotate(s * 0.5);
+          c.fillStyle = t.body;
+          c.beginPath();
+          c.ellipse(0, 0, r * 0.30, r * 0.36, 0, 0, Math.PI * 2);
+          c.fill();
+          c.fillStyle = t.snout;
+          c.beginPath();
+          c.ellipse(0, r * 0.03, r * 0.17, r * 0.22, 0, 0, Math.PI * 2);
+          c.fill();
+          c.restore();
+        });
+
+        // body
+        var grad = c.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.15, 0, 0, r * 1.12);
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.28, t.body);
+        grad.addColorStop(1, t.body);
+        c.fillStyle = grad;
+        c.beginPath();
+        c.arc(0, 0, r, 0, Math.PI * 2);
+        c.fill();
+        c.lineWidth = Math.max(1.4, r * 0.045);
+        c.strokeStyle = t.deep;
+        c.stroke();
+
+        // belly
+        c.fillStyle = 'rgba(255,255,255,.5)';
+        c.beginPath();
+        c.ellipse(0, r * 0.52, r * 0.52, r * 0.36, 0, 0, Math.PI * 2);
+        c.fill();
+
+        // strawberry seeds / speckles
+        if (tier === 4) {
+          c.fillStyle = 'rgba(255,255,255,.75)';
+          [[-0.62, -0.28], [0.66, -0.18], [-0.72, 0.3], [0.74, 0.38], [-0.34, 0.68], [0.4, 0.72], [0, -0.66]]
+            .forEach(function (p) {
+              c.beginPath();
+              c.ellipse(p[0] * r, p[1] * r, r * 0.045, r * 0.07, 0, 0, Math.PI * 2);
+              c.fill();
+            });
+        }
+
+        // blush
+        c.fillStyle = 'rgba(244,114,152,.5)';
+        [-0.56, 0.56].forEach(function (fx) {
+          c.beginPath();
+          c.ellipse(fx * r, r * 0.16, r * 0.17, r * 0.10, 0, 0, Math.PI * 2);
+          c.fill();
+        });
+
+        // eyes (blink)
+        var blinkPhase = ((time || 0) * 0.45 + (seed || 0) * 1.37) % 3.4;
+        var eyeOpen = blinkPhase > 3.28 ? 0.12 : 1;
+        [-0.34, 0.34].forEach(function (fx) {
+          c.fillStyle = '#5b2438';
+          c.beginPath();
+          c.ellipse(fx * r, -r * 0.18, r * 0.075, r * 0.105 * eyeOpen, 0, 0, Math.PI * 2);
+          c.fill();
+          if (eyeOpen > 0.5) {
+            c.fillStyle = '#fff';
+            c.beginPath();
+            c.arc(fx * r + r * 0.028, -r * 0.225, r * 0.03, 0, Math.PI * 2);
+            c.fill();
+          }
+        });
+
+        // snout
+        c.fillStyle = t.snout;
+        c.beginPath();
+        c.ellipse(0, r * 0.10, r * 0.30, r * 0.21, 0, 0, Math.PI * 2);
+        c.fill();
+        c.lineWidth = Math.max(1.1, r * 0.035);
+        c.strokeStyle = t.deep;
+        c.stroke();
+        c.fillStyle = t.deep;
+        [-0.11, 0.11].forEach(function (fx) {
+          c.beginPath();
+          c.ellipse(fx * r, r * 0.10, r * 0.045, r * 0.075, 0, 0, Math.PI * 2);
+          c.fill();
+        });
+
+        // mouth
+        c.strokeStyle = '#a34a68';
+        c.lineWidth = Math.max(1.2, r * 0.04);
+        c.lineCap = 'round';
+        c.beginPath();
+        c.arc(0, r * 0.30, r * 0.13, Math.PI * 0.18, Math.PI * 0.82);
+        c.stroke();
+
+        // pink checkered scarf (the signature of 小香猪 and up)
+        if (tier >= 2) {
+          c.save();
+          c.beginPath();
+          c.arc(0, 0, r * 0.995, 0, Math.PI * 2);
+          c.clip();
+          var bandY = r * 0.62, bandH = r * 0.34, cell = r * 0.17;
+          c.fillStyle = '#fff0f4';
+          c.fillRect(-r, bandY, r * 2, bandH);
+          c.fillStyle = 'rgba(244,114,152,.65)';
+          for (var row = 0; row < 2; row++) {
+            for (var col = -7; col < 7; col++) {
+              if ((row + col) % 2 === 0) {
+                c.fillRect(col * cell, bandY + row * cell, cell, cell);
+              }
+            }
+          }
+          c.fillStyle = 'rgba(214,80,120,.55)';
+          c.fillRect(-r, bandY, r * 2, Math.max(1.2, r * 0.035));
+          // scarf knot + tail
+          c.fillStyle = '#f78fb0';
+          c.beginPath();
+          c.arc(r * 0.42, bandY + bandH * 0.28, r * 0.13, 0, Math.PI * 2);
+          c.fill();
+          c.beginPath();
+          c.moveTo(r * 0.42, bandY + bandH * 0.3);
+          c.lineTo(r * 0.66, bandY + bandH * 1.25);
+          c.lineTo(r * 0.38, bandY + bandH * 1.3);
+          c.closePath();
+          c.fill();
+          c.restore();
+        }
+
+        drawAccessory(c, r, tier, time || 0);
+        c.restore();
+      }
+
+      function drawAccessory(c, r, tier, time) {
+        if (tier === 0) { // sprout
+          c.strokeStyle = '#5fae5f';
+          c.lineWidth = Math.max(1.6, r * 0.09);
+          c.lineCap = 'round';
+          c.beginPath();
+          c.moveTo(0, -r * 0.94);
+          c.quadraticCurveTo(r * 0.06, -r * 1.14, r * 0.14, -r * 1.22);
+          c.stroke();
+          c.fillStyle = '#7cc97c';
+          c.beginPath();
+          c.ellipse(-r * 0.14, -r * 1.16, r * 0.20, r * 0.11, -0.6, 0, Math.PI * 2);
+          c.fill();
+          c.beginPath();
+          c.ellipse(r * 0.24, -r * 1.24, r * 0.20, r * 0.11, 0.6, 0, Math.PI * 2);
+          c.fill();
+        } else if (tier === 1) { // hair tuft
+          c.strokeStyle = '#e07a9c';
+          c.lineWidth = Math.max(1.8, r * 0.09);
+          c.lineCap = 'round';
+          [-0.16, 0, 0.16].forEach(function (fx, i) {
+            c.beginPath();
+            c.moveTo(fx * r, -r * 0.96);
+            c.quadraticCurveTo(fx * r * 1.6, -r * 1.18, fx * r * 2.1, -r * (1.14 + (i === 1 ? 0.1 : 0)));
+            c.stroke();
+          });
+        } else if (tier === 3) { // bow
+          c.save();
+          c.translate(r * 0.52, -r * 0.82);
+          c.rotate(0.35);
+          c.fillStyle = '#e8457c';
+          [-1, 1].forEach(function (s) {
+            c.beginPath();
+            c.moveTo(0, 0);
+            c.quadraticCurveTo(s * r * 0.42, -r * 0.30, s * r * 0.44, 0);
+            c.quadraticCurveTo(s * r * 0.42, r * 0.30, 0, 0);
+            c.fill();
+          });
+          c.fillStyle = '#c92a5e';
+          c.beginPath();
+          c.arc(0, 0, r * 0.13, 0, Math.PI * 2);
+          c.fill();
+          c.restore();
+        } else if (tier === 4) { // strawberry leaves
+          c.fillStyle = '#4fae62';
+          [-0.5, -0.18, 0.18, 0.5].forEach(function (fx) {
+            c.beginPath();
+            c.ellipse(fx * r, -r * 0.95, r * 0.20, r * 0.10, fx * 1.1, 0, Math.PI * 2);
+            c.fill();
+          });
+          c.strokeStyle = '#3d8a4c';
+          c.lineWidth = Math.max(2, r * 0.07);
+          c.lineCap = 'round';
+          c.beginPath();
+          c.moveTo(0, -r * 0.98);
+          c.quadraticCurveTo(r * 0.05, -r * 1.16, r * 0.16, -r * 1.22);
+          c.stroke();
+        } else if (tier === 5) { // peach leaf
+          c.fillStyle = '#5fae5f';
+          c.beginPath();
+          c.ellipse(r * 0.18, -r * 1.02, r * 0.30, r * 0.13, 0.55, 0, Math.PI * 2);
+          c.fill();
+          c.strokeStyle = '#8a5a3b';
+          c.lineWidth = Math.max(2, r * 0.06);
+          c.lineCap = 'round';
+          c.beginPath();
+          c.moveTo(0, -r * 0.94);
+          c.lineTo(r * 0.05, -r * 1.06);
+          c.stroke();
+        } else if (tier === 6) { // cloud puffs
+          c.fillStyle = 'rgba(255,255,255,.95)';
+          [[-0.42, -0.88, 0.26], [0, -1.0, 0.34], [0.44, -0.88, 0.26]].forEach(function (p) {
+            c.beginPath();
+            c.arc(p[0] * r, p[1] * r, p[2] * r, 0, Math.PI * 2);
+            c.fill();
+          });
+        } else if (tier === 7) { // rainbow arc
+          var cols = ['#ff6b81', '#ffa94d', '#ffd43b', '#69db7c', '#4dabf7'];
+          c.lineCap = 'round';
+          cols.forEach(function (col, i) {
+            c.strokeStyle = col;
+            c.lineWidth = r * 0.085;
+            c.beginPath();
+            c.arc(0, -r * 0.62, r * (0.52 - i * 0.085), Math.PI * 1.08, Math.PI * 1.92);
+            c.stroke();
+          });
+        } else if (tier >= 8) { // crowns
+          var big = tier === 10, mid = tier === 9;
+          var cw = r * (big ? 0.95 : mid ? 0.8 : 0.64);
+          var chh = r * (big ? 0.52 : mid ? 0.44 : 0.36);
+          var cy = -r * 0.86;
+          c.save();
+          c.translate(0, cy);
+          c.rotate(Math.sin(time * 1.6) * 0.03);
+          c.fillStyle = '#ffd23e';
+          c.strokeStyle = '#d99a16';
+          c.lineWidth = Math.max(1.4, r * 0.035);
+          c.beginPath();
+          c.moveTo(-cw / 2, 0);
+          c.lineTo(-cw / 2, -chh * 0.72);
+          c.lineTo(-cw * 0.25, -chh * 0.32);
+          c.lineTo(0, -chh);
+          c.lineTo(cw * 0.25, -chh * 0.32);
+          c.lineTo(cw / 2, -chh * 0.72);
+          c.lineTo(cw / 2, 0);
+          c.closePath();
+          c.fill();
+          c.stroke();
+          // jewels
+          var jewels = big ? ['#e8457c', '#4dabf7', '#69db7c'] : ['#e8457c'];
+          jewels.forEach(function (col, i) {
+            var jx = jewels.length === 1 ? 0 : (i - 1) * cw * 0.3;
+            c.fillStyle = col;
+            c.beginPath();
+            c.arc(jx, -chh * 0.22, r * (big ? 0.075 : 0.06), 0, Math.PI * 2);
+            c.fill();
+          });
+          // tip balls
+          c.fillStyle = '#ffe27a';
+          [[-cw / 2, -chh * 0.72], [0, -chh], [cw / 2, -chh * 0.72]].forEach(function (p) {
+            c.beginPath();
+            c.arc(p[0], p[1], r * 0.055, 0, Math.PI * 2);
+            c.fill();
+          });
+          c.restore();
+          if (big) { // sparkles
+            c.fillStyle = 'rgba(255,190,40,.9)';
+            [[-0.85, -0.55], [0.88, -0.4], [-0.95, 0.15], [0.96, 0.3]].forEach(function (p, i) {
+              var s = r * (0.07 + 0.03 * Math.sin(time * 3 + i * 1.7));
+              c.save();
+              c.translate(p[0] * r, p[1] * r);
+              c.beginPath();
+              c.moveTo(0, -s * 1.8); c.lineTo(s * 0.45, -s * 0.45); c.lineTo(s * 1.8, 0);
+              c.lineTo(s * 0.45, s * 0.45); c.lineTo(0, s * 1.8); c.lineTo(-s * 0.45, s * 0.45);
+              c.lineTo(-s * 1.8, 0); c.lineTo(-s * 0.45, -s * 0.45);
+              c.closePath();
+              c.fill();
+              c.restore();
+            });
+          }
+        }
+      }
+
+      /* ================= Audio ================= */
+      var audioCtx = null;
+      function ensureAudio() {
+        if (!soundOn) return null;
+        if (!audioCtx) {
+          var AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return null;
+          audioCtx = new AC();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        return audioCtx;
+      }
+      function tone(freqFrom, freqTo, dur, type, gain, delay) {
+        var ac = ensureAudio();
+        if (!ac) return;
+        var t0 = ac.currentTime + (delay || 0);
+        var osc = ac.createOscillator();
+        var g = ac.createGain();
+        osc.type = type || 'sine';
+        osc.frequency.setValueAtTime(freqFrom, t0);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(30, freqTo), t0 + dur);
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(gain || 0.12, t0 + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        osc.connect(g).connect(ac.destination);
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.05);
+      }
+      function sfxDrop() { tone(340, 190, 0.14, 'sine', 0.07); }
+      function sfxMerge(tier) {
+        var base = 420 + tier * 55;
+        tone(base, base * 0.62, 0.13, 'triangle', 0.16);          // oink
+        tone(base * 1.5, base * 0.95, 0.11, 'sine', 0.10, 0.045);
+        if (tier >= 6) {
+          tone(660, 660, 0.12, 'sine', 0.09, 0.10);
+          tone(880, 880, 0.16, 'sine', 0.09, 0.19);
+        }
+        if (navigator.vibrate) navigator.vibrate(Math.min(40, 12 + tier * 3));
+      }
+      function sfxOver() {
+        tone(520, 520, 0.16, 'triangle', 0.11);
+        tone(415, 415, 0.16, 'triangle', 0.11, 0.17);
+        tone(330, 262, 0.34, 'triangle', 0.11, 0.34);
+      }
+      function sfxWin() {
+        [523, 659, 784, 1047, 1319].forEach(function (f, i) {
+          tone(f, f, 0.22, 'triangle', 0.12, i * 0.11);
+        });
+      }
+
+      /* ================= Game logic ================= */
+      function randomDropTier() {
+        var roll = Math.random(), acc = 0;
+        for (var i = 0; i < DROP_WEIGHTS.length; i++) {
+          acc += DROP_WEIGHTS[i];
+          if (roll < acc) return i;
+        }
+        return 0;
+      }
+      function nextFromQueue() {
+        return seedQueue.length ? seedQueue.shift() : randomDropTier();
+      }
+      function clampAim() {
+        var r = TIERS[currentTier].r;
+        aimX = Math.max(WALL_L + r, Math.min(WALL_R - r, aimX));
+      }
+
+      function reset() {
+        bodies = []; particles = []; floaters = [];
+        score = 0; shownScore = 0;
+        dangerTime = 0; combo = 0; lastMergeAt = -10;
+        gameOver = false; canDrop = true; aiming = false;
+        maxTierReached = 2;
+        seedQueue = [2, 2, 1, 1, 0, 2];
+        currentTier = nextFromQueue();
+        nextTier = nextFromQueue();
+        aimX = W / 2;
+        scoreEl.textContent = '0';
+        overlay.classList.remove('show');
+        dangerTag.classList.remove('show');
+        updateNextPreview();
+        updateEvo();
+      }
+
+      function drop() {
+        if (!canDrop || gameOver) return;
+        clampAim();
+        bodies.push({
+          x: aimX, y: DROP_Y, vx: 0, vy: 30,
+          r: TIERS[currentTier].r, tier: currentTier,
+          angle: 0, va: (Math.random() - 0.5) * 0.6,
+          age: 0, pop: 1, seed: Math.random() * 10, merged: false
+        });
+        canDrop = false;
+        if (!droppedOnce) { droppedOnce = true; hintEl.classList.add('hide'); }
+        sfxDrop();
+        setTimeout(function () {
+          if (gameOver) return;
+          currentTier = nextTier;
+          nextTier = nextFromQueue();
+          clampAim();
+          canDrop = true;
+          updateNextPreview();
+        }, 420);
+      }
+
+      function addScore(points, x, y, label) {
+        score += points;
+        if (score > best) { best = score; bestEl.textContent = String(best); }
+        floaters.push({ x: x, y: y, text: label || ('+' + points), life: 0, max: 1.05 });
+      }
+
+      function burst(x, y, tier, count) {
+        var colors = [TIERS[tier].deep, '#ff8fab', '#ffd23e', '#ffffff', '#ff6b9d'];
+        for (var i = 0; i < count; i++) {
+          var a = Math.random() * Math.PI * 2;
+          var sp = 90 + Math.random() * 260;
+          particles.push({
+            x: x, y: y,
+            vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 130,
+            r: 3 + Math.random() * 5.5,
+            color: colors[i % colors.length],
+            heart: Math.random() < 0.35,
+            life: 0, max: 0.65 + Math.random() * 0.45,
+            rot: Math.random() * Math.PI
+          });
+        }
+      }
+
+      function showToast(text) {
+        toastEl.textContent = text;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 1650);
+      }
+
+      function doMerge(a, b) {
+        var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        bodies = bodies.filter(function (body) { return body !== a && body !== b; });
+
+        if (elapsed - lastMergeAt < 1.25) combo++; else combo = 1;
+        lastMergeAt = elapsed;
+        var comboBonus = combo > 1 ? (combo - 1) * 20 : 0;
+
+        if (a.tier >= MAX_TIER) {
+          // Two 巨无霸小香猪 clear the board with a celebration.
+          burst(mx, my, MAX_TIER, 70);
+          addScore(1000 + comboBonus, mx, my - 30, '+1000');
+          showToast('两只巨无霸小香猪合体啦！');
+          sfxWin();
+          if (navigator.vibrate) navigator.vibrate([40, 40, 80]);
+          return;
+        }
+
+        var nt = a.tier + 1;
+        var nr = TIERS[nt].r;
+        var nx = Math.max(WALL_L + nr, Math.min(WALL_R - nr, mx));
+        var ny = Math.min(FLOOR - nr, my);
+        bodies.push({
+          x: nx, y: ny,
+          vx: (a.vx + b.vx) / 2, vy: Math.min((a.vy + b.vy) / 2, 60) - 40,
+          r: nr, tier: nt,
+          angle: (a.angle + b.angle) / 2, va: (a.va + b.va) / 2,
+          age: 0, pop: 0.55, seed: Math.random() * 10, merged: false
+        });
+
+        var points = 5 * nt * (nt + 1) + comboBonus;
+        addScore(points, nx, ny - nr - 8,
+          combo > 1 ? ('连锁×' + combo + '  +' + points) : ('+' + points));
+        burst(nx, ny, nt, 14 + nt * 3);
+        sfxMerge(nt);
+
+        if (nt > maxTierReached) {
+          maxTierReached = nt;
+          updateEvo();
+          showToast('合成了 ' + TIERS[nt].name + '！');
+          if (nt === MAX_TIER) sfxWin();
+        }
+      }
+
+      function endGame() {
+        gameOver = true;
+        dangerTag.classList.remove('show');
+        document.getElementById('overSub').textContent =
+          '这一局合成了' + TIERS[maxTierReached].name;
+        document.getElementById('overScore').textContent = String(score);
+        document.getElementById('overBest').textContent = String(best);
+        var oc = document.getElementById('overCanvas');
+        var octx = oc.getContext('2d');
+        octx.clearRect(0, 0, oc.width, oc.height);
+        drawPig(octx, oc.width / 2, oc.height / 2 + 8, 104, maxTierReached, 0, 3, elapsed);
+        overlay.classList.add('show');
+        sfxOver();
+        if (navigator.vibrate) navigator.vibrate([60, 50, 60]);
+      }
+
+      /* ================= Physics ================= */
+      var GRAVITY = 2100;
+      function stepPhysics(dt) {
+        var sub = 3;
+        var sdt = dt / sub;
+        var pendingMerges = [];
+
+        for (var s = 0; s < sub; s++) {
+          var i, j, b;
+          for (i = 0; i < bodies.length; i++) {
+            b = bodies[i];
+            b.age += sdt;
+            b.vy += GRAVITY * sdt;
+            b.vx *= (1 - 0.10 * sdt);
+            b.vy *= (1 - 0.02 * sdt);
+            b.x += b.vx * sdt;
+            b.y += b.vy * sdt;
+            b.angle += b.va * sdt;
+            b.va *= (1 - 1.6 * sdt);
+            if (b.pop < 1) b.pop = Math.min(1, b.pop + sdt * 4.2);
+
+            // walls + floor
+            if (b.x < WALL_L + b.r) { b.x = WALL_L + b.r; b.vx = Math.abs(b.vx) * 0.25; }
+            if (b.x > WALL_R - b.r) { b.x = WALL_R - b.r; b.vx = -Math.abs(b.vx) * 0.25; }
+            if (b.y > FLOOR - b.r) {
+              b.y = FLOOR - b.r;
+              b.vy = b.vy > 260 ? -b.vy * 0.16 : 0;
+              b.vx *= (1 - 5.5 * sdt);           // floor friction
+              b.va = b.vx / Math.max(20, b.r);   // roll
+            }
+          }
+
+          // circle collisions
+          for (var iter = 0; iter < 3; iter++) {
+            for (i = 0; i < bodies.length; i++) {
+              for (j = i + 1; j < bodies.length; j++) {
+                var a = bodies[i], c = bodies[j];
+                var dx = c.x - a.x, dy = c.y - a.y;
+                var minDist = a.r + c.r;
+                var distSq = dx * dx + dy * dy;
+                if (distSq >= minDist * minDist || distSq === 0) continue;
+                var dist = Math.sqrt(distSq);
+                var nx = dx / dist, ny = dy / dist;
+                var overlap = minDist - dist;
+
+                if (a.tier === c.tier && !a.merged && !c.merged && iter === 0) {
+                  a.merged = c.merged = true;
+                  pendingMerges.push([a, c]);
+                  continue;
+                }
+
+                var ma = a.r * a.r, mc = c.r * c.r, total = ma + mc;
+                var pushA = overlap * (mc / total), pushC = overlap * (ma / total);
+                a.x -= nx * pushA; a.y -= ny * pushA;
+                c.x += nx * pushC; c.y += ny * pushC;
+
+                if (iter === 0) {
+                  var rvx = c.vx - a.vx, rvy = c.vy - a.vy;
+                  var rel = rvx * nx + rvy * ny;
+                  if (rel < 0) {
+                    var restitution = rel < -240 ? 0.14 : 0.0;
+                    var impulse = -(1 + restitution) * rel / (1 / ma + 1 / mc);
+                    a.vx -= impulse * nx / ma; a.vy -= impulse * ny / ma;
+                    c.vx += impulse * nx / mc; c.vy += impulse * ny / mc;
+                    // tangential friction -> gentle spin
+                    var tx = -ny, ty = nx;
+                    var tang = rvx * tx + rvy * ty;
+                    a.va += tang * 0.0016;
+                    c.va -= tang * 0.0016;
+                    a.va = Math.max(-2.4, Math.min(2.4, a.va));
+                    c.va = Math.max(-2.4, Math.min(2.4, c.va));
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        pendingMerges.forEach(function (pair) { doMerge(pair[0], pair[1]); });
+
+        // overflow check: a settled pig poking above the line for a while
+        if (!gameOver) {
+          var danger = false;
+          for (var k = 0; k < bodies.length; k++) {
+            var body = bodies[k];
+            var speed = Math.hypot(body.vx, body.vy);
+            if (body.age > 1.4 && body.y - body.r < DANGER_Y && speed < 300) {
+              danger = true;
+              break;
+            }
+          }
+          if (danger) {
+            dangerTime += dt;
+            dangerTag.classList.add('show');
+            if (dangerTime > 2.1) endGame();
+          } else {
+            dangerTime = Math.max(0, dangerTime - dt * 2.2);
+            if (dangerTime === 0) dangerTag.classList.remove('show');
+          }
+        }
+      }
+
+      /* ================= Rendering ================= */
+      function drawScene() {
+        var dpr = view.dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = '#f7d774';
+        ctx.fillRect(0, 0, view.cw, view.ch);
+        ctx.setTransform(dpr * view.scale, 0, 0, dpr * view.scale, dpr * view.ox, dpr * view.oy);
+
+        // board background (pale yellow, like the reference game)
+        var bg = ctx.createLinearGradient(0, 0, 0, H);
+        bg.addColorStop(0, '#fff3c4');
+        bg.addColorStop(0.75, '#ffe9a8');
+        bg.addColorStop(1, '#ffe29a');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, W, H);
+
+        // soft polka dots
+        ctx.fillStyle = 'rgba(255,255,255,.35)';
+        for (var row = 0; row < 8; row++) {
+          for (var col = 0; col < 6; col++) {
+            var px = 38 + col * 70 + (row % 2) * 34;
+            var py = 60 + row * 72;
+            ctx.beginPath();
+            ctx.arc(px, py, 7, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // danger line
+        var dangerActive = dangerTime > 0.05;
+        ctx.save();
+        ctx.strokeStyle = dangerActive
+          ? 'rgba(232,69,44,' + (0.65 + 0.35 * Math.sin(elapsed * 10)) + ')'
+          : 'rgba(214,130,90,.45)';
+        ctx.lineWidth = dangerActive ? 3 : 2;
+        ctx.setLineDash([9, 8]);
+        ctx.beginPath();
+        ctx.moveTo(WALL_L, DANGER_Y);
+        ctx.lineTo(WALL_R, DANGER_Y);
+        ctx.stroke();
+        ctx.restore();
+
+        // floor
+        ctx.fillStyle = '#c98d54';
+        ctx.fillRect(0, FLOOR, W, 9);
+        var floorGrad = ctx.createLinearGradient(0, FLOOR + 9, 0, H);
+        floorGrad.addColorStop(0, '#96683e');
+        floorGrad.addColorStop(1, '#7c5330');
+        ctx.fillStyle = floorGrad;
+        ctx.fillRect(0, FLOOR + 9, W, H - FLOOR - 9);
+        ctx.fillStyle = 'rgba(255,255,255,.10)';
+        for (var fx = 18; fx < W; fx += 52) ctx.fillRect(fx, FLOOR + 9, 3, H - FLOOR - 9);
+
+        // side walls
+        ctx.fillStyle = 'rgba(201,141,84,.35)';
+        ctx.fillRect(0, 0, WALL_L, FLOOR);
+        ctx.fillRect(WALL_R, 0, WALL_L, FLOOR);
+
+        // aim guide + held pig
+        if (canDrop && !gameOver) {
+          clampAim();
+          var r = TIERS[currentTier].r;
+          ctx.save();
+          ctx.strokeStyle = 'rgba(232,120,155,.55)';
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([3, 9]);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(aimX, DROP_Y + r + 6);
+          ctx.lineTo(aimX, FLOOR - 4);
+          ctx.stroke();
+          ctx.restore();
+          var bob = Math.sin(elapsed * 2.6) * 3;
+          drawPig(ctx, aimX, DROP_Y + bob, r, currentTier, Math.sin(elapsed * 1.8) * 0.05, 1, elapsed);
+        }
+
+        // bodies (big first so small pigs sit visually on top)
+        var sorted = bodies.slice().sort(function (a, b) { return b.r - a.r; });
+        sorted.forEach(function (b) {
+          // soft shadow
+          ctx.fillStyle = 'rgba(150,90,40,.16)';
+          ctx.beginPath();
+          ctx.ellipse(b.x, Math.min(FLOOR - 3, b.y + b.r * 0.94), b.r * 0.78, b.r * 0.16, 0, 0, Math.PI * 2);
+          ctx.fill();
+          var popScale = b.pop < 1 ? (0.6 + 0.4 * b.pop) + Math.sin(b.pop * Math.PI) * 0.10 : 1;
+          drawPig(ctx, b.x, b.y, b.r * popScale, b.tier, b.angle, b.seed, elapsed);
+        });
+
+        // particles
+        particles.forEach(function (p) {
+          var alpha = 1 - p.life / p.max;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, alpha);
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.fillStyle = p.color;
+          if (p.heart) {
+            var s = p.r;
+            ctx.beginPath();
+            ctx.moveTo(0, s * 0.9);
+            ctx.bezierCurveTo(-s * 1.5, -s * 0.1, -s * 0.8, -s * 1.2, 0, -s * 0.45);
+            ctx.bezierCurveTo(s * 0.8, -s * 1.2, s * 1.5, -s * 0.1, 0, s * 0.9);
+            ctx.fill();
+          } else {
+            ctx.beginPath();
+            ctx.arc(0, 0, p.r * 0.62, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        });
+
+        // floating score text
+        floaters.forEach(function (f) {
+          var t = f.life / f.max;
+          ctx.save();
+          ctx.globalAlpha = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
+          ctx.font = '900 21px ui-rounded, "PingFang SC", "Microsoft YaHei", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.lineWidth = 4.5;
+          ctx.strokeStyle = 'rgba(255,255,255,.92)';
+          ctx.strokeText(f.text, f.x, f.y - t * 52);
+          ctx.fillStyle = '#d63d6e';
+          ctx.fillText(f.text, f.x, f.y - t * 52);
+          ctx.restore();
+        });
+
+        // danger vignette
+        if (dangerActive && !gameOver) {
+          var vg = ctx.createLinearGradient(0, 0, 0, 210);
+          vg.addColorStop(0, 'rgba(232,69,44,' + (0.16 + 0.08 * Math.sin(elapsed * 10)) + ')');
+          vg.addColorStop(1, 'rgba(232,69,44,0)');
+          ctx.fillStyle = vg;
+          ctx.fillRect(0, 0, W, 210);
+        }
+      }
+
+      /* ================= HUD helpers ================= */
+      function updateNextPreview() {
+        var nc = document.getElementById('nextCanvas');
+        var nctx = nc.getContext('2d');
+        nctx.clearRect(0, 0, nc.width, nc.height);
+        var rr = 34 + nextTier * 4;
+        drawPig(nctx, nc.width / 2, nc.height / 2 + 4, rr, nextTier, 0, 5, elapsed);
+      }
+
+      var evoItems = [];
+      function buildEvo() {
+        var grid = document.getElementById('evoGrid');
+        TIERS.forEach(function (t, i) {
+          var item = document.createElement('div');
+          item.className = 'evo-item';
+          item.title = t.name;
+          var c = document.createElement('canvas');
+          c.width = 114; c.height = 114;
+          var label = document.createElement('div');
+          label.className = 'evo-name';
+          label.textContent = t.short;
+          item.appendChild(c);
+          item.appendChild(label);
+          grid.appendChild(item);
+          evoItems.push(item);
+          var ectx = c.getContext('2d');
+          drawPig(ectx, 57, 60, 19 + i * 3.7, i, 0, i * 2, 1.2);
+        });
+      }
+      function updateEvo() {
+        evoItems.forEach(function (item, i) {
+          item.classList.toggle('reached', i <= maxTierReached);
+        });
+      }
+
+      /* ================= Input ================= */
+      function pointerToAim(e) {
+        var rect = canvas.getBoundingClientRect();
+        aimX = (e.clientX - rect.left - view.ox) / view.scale;
+        clampAim();
+      }
+      canvas.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        ensureAudio();
+        if (gameOver) return;
+        aiming = true;
+        pointerToAim(e);
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+      canvas.addEventListener('pointermove', function (e) {
+        if (gameOver) return;
+        if (aiming || e.pointerType === 'mouse') pointerToAim(e);
+      });
+      function releasePointer(e) {
+        if (!aiming) return;
+        aiming = false;
+        if (gameOver) return;
+        pointerToAim(e);
+        drop();
+      }
+      canvas.addEventListener('pointerup', releasePointer);
+      canvas.addEventListener('pointercancel', function () { aiming = false; });
+      canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+      document.addEventListener('keydown', function (e) {
+        if (gameOver && (e.key === ' ' || e.key === 'Enter')) { reset(); return; }
+        if (e.key === 'ArrowLeft') { aimX -= 18; clampAim(); e.preventDefault(); }
+        else if (e.key === 'ArrowRight') { aimX += 18; clampAim(); e.preventDefault(); }
+        else if (e.key === ' ' || e.key === 'ArrowDown') {
+          ensureAudio();
+          drop();
+          e.preventDefault();
+        }
+      });
+
+      document.getElementById('restartBtn').addEventListener('click', function () {
+        ensureAudio();
+        reset();
+      });
+      document.getElementById('againBtn').addEventListener('click', function () {
+        ensureAudio();
+        reset();
+      });
+      var soundBtn = document.getElementById('soundBtn');
+      soundBtn.addEventListener('click', function () {
+        soundOn = !soundOn;
+        soundBtn.setAttribute('aria-pressed', String(soundOn));
+        document.getElementById('soundOnIcon').style.display = soundOn ? '' : 'none';
+        document.getElementById('soundOffIcon').style.display = soundOn ? 'none' : '';
+        if (soundOn) { ensureAudio(); tone(660, 880, 0.12, 'sine', 0.08); }
+      });
+
+      /* ================= Main loop ================= */
+      var lastTime = performance.now();
+      function frame(now) {
+        var dt = Math.min(0.033, (now - lastTime) / 1000);
+        lastTime = now;
+        elapsed += dt;
+
+        if (!gameOver) stepPhysics(dt);
+        else {
+          // let the pile settle gently behind the overlay
+          bodies.forEach(function (b) {
+            b.vy += GRAVITY * dt * 0.4;
+            b.y = Math.min(FLOOR - b.r, b.y + b.vy * dt);
+          });
+        }
+
+        particles = particles.filter(function (p) {
+          p.life += dt;
+          p.vy += 520 * dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.rot += dt * 2.4;
+          return p.life < p.max;
+        });
+        floaters = floaters.filter(function (f) {
+          f.life += dt;
+          return f.life < f.max;
+        });
+
+        if (shownScore !== score) {
+          var diff = score - shownScore;
+          shownScore += Math.sign(diff) * Math.max(1, Math.ceil(Math.abs(diff) * dt * 9));
+          if ((diff > 0 && shownScore > score) || (diff < 0 && shownScore < score)) shownScore = score;
+          scoreEl.textContent = String(shownScore);
+        }
+
+        drawScene();
+        requestAnimationFrame(frame);
+      }
+
+      /* ---------- Boot ---------- */
+      buildEvo();
+      resize();
+      reset();
+      requestAnimationFrame(frame);
+    </script>
+  </body>
+</html>
